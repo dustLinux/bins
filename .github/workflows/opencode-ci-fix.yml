@@ -1,0 +1,95 @@
+name: opencode-ci-fix
+
+on:
+  workflow_run:
+    workflows:
+      - build-bins
+      - kaminet-test-models
+      - opencode
+      - opencode-issue-triage
+      - opencode-update
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ci-fix-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  auto-fix:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout failing commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+
+      - name: Install OpenCode
+        run: |
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
+      - name: Collect failed log
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          gh run view "$RUN_ID" --log-failed > /tmp/failed.log 2>&1 || true
+          head -c 160000 /tmp/failed.log > failed-log.txt
+          echo "## Auto-fix run" >> "$GITHUB_STEP_SUMMARY"
+          echo "Failed run: $RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Diagnose and patch with OpenCode
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KAMINET_API_KEY: ${{ secrets.KAMINET_API_KEY }}
+          BINS_ROTATION_SEED: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          MODEL="$(sh scripts/kaminet-models.sh next)"
+          echo "model=$MODEL" >> "$GITHUB_STEP_SUMMARY"
+          PROMPT="The GitHub Actions run ${RUN_ID:-} failed. Read failed-log.txt and fix the root cause in this repository using the ci-fix agent rules. Make minimal changes only. Do not hardcode or commit secrets. If the cause is external (Kaminet key/rank, upstream outage), make no changes and say so. Verify syntax where possible."
+          opencode run -m "$MODEL" --agent ci-fix "$PROMPT" > ci-fix-report.md 2>&1 || true
+          cat ci-fix-report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Open pull request with the fix
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if git diff --quiet && git diff --cached --quiet; then
+            echo "OpenCode produced no code changes (external failure or already fixed)."
+            exit 0
+          fi
+          branch="opencode/ci-fix-$RUN_ID"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch" 2>/dev/null || git switch "$branch"
+          git add -A
+          git commit -m "ci: auto-fix failed run $RUN_ID" || true
+          git push -f origin "$branch"
+          body="ci-fix-report.md"
+          {
+            echo "Auto-generated fix for failed run [$RUN_ID](https://github.com/${{ github.repository }}/actions/runs/$RUN_ID)."
+            echo
+            echo "Trigger commit: \`$HEAD_SHA\`"
+            echo
+            echo "## OpenCode report"
+            cat ci-fix-report.md 2>/dev/null || true
+          } > "$body"
+          existing=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number' || true)
+          if [ -n "$existing" ] && [ "$existing" != "null" ]; then
+            gh pr comment "$existing" --body-file "$body"
+          else
+            gh pr create --base "${{ github.event.repository.default_branch }}" --head "$branch" \
+              --title "ci: auto-fix failed run $RUN_ID" --body-file "$body"
+          fi

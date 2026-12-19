@@ -12,6 +12,10 @@ This repo builds portable Linux CLI binaries using:
 
 > Some requested items (notably `pip`, full `rust`/`go` toolchains, `adb`) are not a "single musl-built binary" problem. The manifest marks them as `repackage`/`experimental` and uses practical alternatives where noted.
 
+## Self-healing CI
+
+`.github/workflows/opencode-ci-fix.yml` listens for failed runs of the build/OpenCode workflows, feeds the failed log to the `ci-fix` subagent, and opens a PR with a minimal patch. External failures (Kaminet key/rank limits, upstream outages) are reported but not "fixed" by weakening checks.
+
 ## OpenCode in CI (Kaminet API)
 
 All OpenCode workflows use the Kaminet OpenAI-compatible API configured in `opencode.json`:
