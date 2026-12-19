@@ -19,13 +19,18 @@ jobs:
       issues: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
         with:
           fetch-depth: 1
+
+      - name: Pick rotated Kaminet model
+        id: rotation
+        run: |
+          echo "model=$(sh scripts/kaminet-models.sh next)" >> "$GITHUB_OUTPUT"
 
       - name: Run OpenCode
         uses: anomalyco/opencode/github@latest
         env:
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          KAMINET_API_KEY: ${{ secrets.KAMINET_API_KEY }}
         with:
-          model: opencode-go/kimi-k3 # ??? ????? ?????? ??????
+          model: ${{ steps.rotation.outputs.model }}

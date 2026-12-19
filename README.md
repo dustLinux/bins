@@ -12,6 +12,30 @@ This repo builds portable Linux CLI binaries using:
 
 > Some requested items (notably `pip`, full `rust`/`go` toolchains, `adb`) are not a "single musl-built binary" problem. The manifest marks them as `repackage`/`experimental` and uses practical alternatives where noted.
 
+## OpenCode in CI (Kaminet API)
+
+All OpenCode workflows use the Kaminet OpenAI-compatible API configured in `opencode.json`:
+
+- Endpoint: `https://ai.kaminet.xyz/kaminet/v1`
+- API key: GitHub Secret **`KAMINET_API_KEY`** (never stored in the repo)
+- All models from the gateway are listed in `opencode.json` under `providers.kaminet.models`.
+
+Model rotation across all 28 models is handled by `scripts/kaminet-models.sh`:
+
+- `sh scripts/kaminet-models.sh list` — all model IDs
+- `... next` — next model in round-robin (`provider/model`), driven by `BINS_ROTATION_SEED`
+- `... test-one` — smoke-test one rotated model via `opencode run`
+- `... test-all` — smoke-test **every** model sequentially and write `kaminet-model-report.md`
+
+CI workflows:
+
+- `.github/workflows/opencode.yml` — `/oc` and `/opencode` issue/PR comments; picks a rotated model each run.
+- `.github/workflows/opencode-issue-triage.yml` — issue triage; rotates by issue number.
+- `.github/workflows/opencode-update.yml` — weekly version research; rotates by run number.
+- `.github/workflows/kaminet-test-models.yml` — daily + manual (`mode=all|one`) test of all models, report in job summary and artifact.
+
+> Note: with a low-tier API key, gateway models above your tier return `rank_required` (403). The test-all report records each model's real status.
+
 ## Quick install (TUI / CLI)
 
 ```bash

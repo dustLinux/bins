@@ -35,11 +35,16 @@ jobs:
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
 
       - name: Research updates with OpenCode (subagent)
+        id: research
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KAMINET_API_KEY: ${{ secrets.KAMINET_API_KEY }}
+          BINS_ROTATION_SEED: ${{ github.run_number }}
           TARGET_TOOL: ${{ github.event.inputs.tool }}
         run: |
-          opencode run --agent bins-research "You are running in CI for the bins repo.
+          MODEL="$(sh scripts/kaminet-models.sh next)"
+          echo "model=$MODEL" >> "$GITHUB_OUTPUT"
+          opencode run -m "$MODEL" --agent bins-research "You are running in CI for the bins repo.
 Task: review version-report.md and manifest/tools.json and propose safe version bumps / additions.
 
 Scope tool: ${TARGET_TOOL:-all}

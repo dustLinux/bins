@@ -1,0 +1,100 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "kaminet/grok-chat-fast",
+  "providers": {
+    "kaminet": {
+      "name": "Kaminet",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "https://ai.kaminet.xyz/kaminet/v1",
+        "apiKey": "{env:KAMINET_API_KEY}"
+      },
+      "models": {
+        "auto": {
+          "name": "Kaminet Auto"
+        },
+        "gemma-4-26b": {
+          "name": "Gemma 4 26B"
+        },
+        "voxtral-small-latest": {
+          "name": "Voxtral Small"
+        },
+        "qwen4-35b-a3b": {
+          "name": "Qwen4 35B A3B"
+        },
+        "mistral-code-fim-latest": {
+          "name": "Mistral Code FIM"
+        },
+        "mistral-code-latest": {
+          "name": "Mistral Code"
+        },
+        "ministral-8b-latest": {
+          "name": "Ministral 8B"
+        },
+        "codestral-latest": {
+          "name": "Codestral"
+        },
+        "ministral-14b-latest": {
+          "name": "Ministral 14B"
+        },
+        "nemotron-3-nano-omni": {
+          "name": "Nemotron 3 Nano Omni"
+        },
+        "deepseek-v4.1-flash-1017": {
+          "name": "DeepSeek V4.1 Flash"
+        },
+        "stepaudio-2.5-chat": {
+          "name": "StepAudio 2.5 Chat"
+        },
+        "subq-savant-latest": {
+          "name": "SubQ Savant"
+        },
+        "nemotron-3-ultra": {
+          "name": "Nemotron 3 Ultra"
+        },
+        "gpt-oss-20b": {
+          "name": "GPT OSS 20B"
+        },
+        "nemotron-3.5-lightning": {
+          "name": "Nemotron 3.5 Lightning"
+        },
+        "nemotron-3.5-super-vl": {
+          "name": "Nemotron 3.5 Super VL"
+        },
+        "step-gui": {
+          "name": "Step GUI"
+        },
+        "glm-5.4": {
+          "name": "GLM 5.4"
+        },
+        "spark-x2.6-1.7b": {
+          "name": "Spark X2.6 1.7B"
+        },
+        "gpt-5.6-terra": {
+          "name": "GPT 5.6 Terra"
+        },
+        "gpt-6.2-sol": {
+          "name": "GPT 6.2 Sol"
+        },
+        "claude-fable-5.2": {
+          "name": "Claude Fable 5.2"
+        },
+        "claude-opus-5.5": {
+          "name": "Claude Opus 5.5"
+        },
+        "grok-chat-fast": {
+          "name": "Grok Chat Fast"
+        },
+        "glm-5.3-flash": {
+          "name": "GLM 5.3 Flash"
+        },
+        "gpt-6.3-astra": {
+          "name": "GPT 6.3 Astra"
+        },
+        "kimi-k3.1-pro": {
+          "name": "Kimi K3.1 Pro"
+        }
+      }
+    }
+  }
+}

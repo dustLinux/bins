@@ -27,12 +27,16 @@ jobs:
       - name: Triage issue with OpenCode
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KAMINET_API_KEY: ${{ secrets.KAMINET_API_KEY }}
+          BINS_ROTATION_SEED: ${{ github.event.issue.number }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           ISSUE_BODY: ${{ github.event.issue.body }}
           REPO: ${{ github.repository }}
         run: |
-          opencode run --agent issue-triage "Triage this GitHub issue for repo ${REPO}.
+          MODEL="$(sh scripts/kaminet-models.sh next)"
+          echo "model=$MODEL" >> "$GITHUB_STEP_SUMMARY"
+          opencode run -m "$MODEL" --agent issue-triage "Triage this GitHub issue for repo ${REPO}.
 
 Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}
 

@@ -1,0 +1,54 @@
+name: kaminet-test-models
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'all = test every model; one = rotate one model'
+        required: false
+        default: 'all'
+  schedule:
+    - cron: '23 5 * * *' # daily 05:23 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  test-models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OpenCode (native Linux)
+        run: |
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
+      - name: Test all Kaminet models (sequential rotation)
+        if: ${{ github.event.inputs.mode != 'one' }}
+        env:
+          KAMINET_API_KEY: ${{ secrets.KAMINET_API_KEY }}
+          BINS_ROTATION_SEED: ${{ github.run_number }}
+        run: |
+          echo "## Kaminet model test (all models)" >> "$GITHUB_STEP_SUMMARY"
+          sh scripts/kaminet-models.sh test-all || true
+          if [ -f kaminet-model-report.md ]; then
+            cat kaminet-model-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Test one rotated Kaminet model
+        if: ${{ github.event.inputs.mode == 'one' }}
+        env:
+          KAMINET_API_KEY: ${{ secrets.KAMINET_API_KEY }}
+          BINS_ROTATION_SEED: ${{ github.run_number }}
+        run: |
+          sh scripts/kaminet-models.sh test-one
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kaminet-model-report
+          path: kaminet-model-report.md
+          if-no-files-found: ignore
