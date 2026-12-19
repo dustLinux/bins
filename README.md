@@ -15,26 +15,26 @@ This repo builds portable Linux CLI binaries using:
 ## Quick install (TUI / CLI)
 
 ```bash
-# One-liner (downloads installer script and runs it)
-curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | bash
+# One-liner (TUI, kconfig-style: arrows + [Select] / [Next])
+curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | sh
 
 # One-liner (install specific tools)
-curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | bash -s -- install ripgrep fd jq
+curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | sh -s -- install ripgrep fd jq
 
 # One-liner (all baseline tools)
-curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | bash -s -- install --all
+curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | sh -s -- install --all
 
 # Pick a specific arch target
-curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | bash -s -- --target aarch64-linux-musl install ripgrep
+curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | sh -s -- --target aarch64-linux-musl install ripgrep
 
 # Local usage
-./bins.sh            # TUI (downloads dialog to tmpdir if needed)
+./bins.sh            # TUI
 ./bins.sh list
 ./bins.sh install ripgrep fd jq
 ./bins.sh install --all
 ```
 
-> If you prefer `wget`: `wget -qO- https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | bash`
+> If you prefer `wget`: `wget -qO- https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | sh`
 
 The script detects your OS/arch, fetches release assets from this repo, verifies SHA256 (when available), and installs binaries into `~/.local/bin` (or a custom dir).
 
