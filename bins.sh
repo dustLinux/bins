@@ -1,5 +1,6 @@
 #!/bin/sh
-# bins.sh - POSIX installer/TUI for dustLinux/bins releases
+# bins.sh - POSIX installer for dustLinux/bins releases
+# TUI: uses dialog (downloaded to tmpdir if missing). CLI: install/list.
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | sh
 #   sh bins.sh install ripgrep jq
@@ -12,24 +13,14 @@ INSTALL_DIR="${BINS_INSTALL_DIR:-$HOME/.local/bin}"
 TMPDIR_BASE="${TMPDIR:-/tmp}"
 BINS_TAG="${BINS_TAG:-}"
 BINS_TARGET="${BINS_TARGET:-}"
+BINS_DIALOG_URL="${BINS_DIALOG_URL:-}"
 
 WORKDIR=""
-STTY_SAVED=""
-TUI_ACTIVE=""
+DIALOG_BIN=""
 
 cleanup() {
     if [ -n "${WORKDIR:-}" ] && [ -d "$WORKDIR" ]; then
         rm -rf "$WORKDIR"
-    fi
-    if [ -n "${STTY_SAVED:-}" ]; then
-        if [ -t 0 ]; then
-            stty "$STTY_SAVED" 2>/dev/null || true
-        else
-            stty "$STTY_SAVED" </dev/tty 2>/dev/null || true
-        fi
-    fi
-    if [ -n "${TUI_ACTIVE:-}" ]; then
-        printf '\033[0m\033[?25h\033[?1049l' 2>/dev/null || true
     fi
 }
 trap cleanup EXIT INT TERM
@@ -240,7 +231,7 @@ cli_install() {
 usage() {
     cat <<'EOF'
 Usage:
-  bins.sh                                 # TUI (kconfig-style)
+  bins.sh                                 # TUI (dialog)
   bins.sh list                            # list tools / config
   bins.sh install <tool...>               # install specific tools
   bins.sh install --all                   # install baseline tools
@@ -256,6 +247,7 @@ Env:
   BINS_INSTALL_DIR=$HOME/.local/bin
   BINS_TAG=vX.Y.Z
   BINS_TARGET=<musl-target>
+  BINS_DIALOG_URL=<url-to-dialog-binary-or-tar.gz>  # optional override
 
 Examples:
   curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | sh
@@ -264,264 +256,200 @@ Examples:
 EOF
 }
 
-# ----------------------- TUI (POSIX, kconfig-like) -----------------------
-# Navigation:
-#   Up/Down      move cursor (items + bottom button row)
-#   Left/Right   switch bottom button (Select / Next)
-#   Space/Enter  toggle item; on bottom row Enter activates button
-#   q            quit
+# ----------------------- dialog bootstrap -----------------------
 
-tui_has_tty() {
-    if [ -t 0 ] && [ -t 1 ]; then
-        return 0
-    fi
-    # when piped (curl ... | sh), try /dev/tty
-    if [ -r /dev/tty ] && [ -w /dev/tty ]; then
+dialog_try_use() {
+    _bin="$1"
+    if [ -n "$_bin" ] && [ -x "$_bin" ]; then
+        DIALOG_BIN="$_bin"
         return 0
     fi
     return 1
 }
 
-tui_read_key() {
-    if [ -t 0 ]; then
-        _k="$(dd bs=1 count=1 2>/dev/null)" || return 1
-    else
-        _k="$(dd bs=1 count=1 < /dev/tty 2>/dev/null)" || return 1
-    fi
-    case "$_k" in
-        "$(printf '\033')")
-            _k2="$(dd bs=1 count=1 2>/dev/null)" || { echo "other"; return 0; }
-            if [ "$_k2" = "[" ]; then
-                _k3="$(dd bs=1 count=1 2>/dev/null)" || { echo "other"; return 0; }
-                case "$_k3" in
-                    A) echo up ;;
-                    B) echo down ;;
-                    C) echo right ;;
-                    D) echo left ;;
-                    *) echo other ;;
-                esac
-            else
-                echo other
-            fi
-            ;;
-        "$(printf '\n')"| "$(printf '\r')") echo enter ;;
-        " ") echo space ;;
-        q|Q) echo quit ;;
-        k) echo up ;;
-        j) echo down ;;
-        h) echo left ;;
-        l) echo right ;;
-        *) echo other ;;
-    esac
-}
-
-tui_is_selected() {
-    _name="$1"
-    _sel_file="$2"
-    grep -Fx -- "$_name" "$_sel_file" >/dev/null 2>&1
-}
-
-tui_toggle() {
-    _name="$1"
-    _sel_file="$2"
-    if tui_is_selected "$_name" "$_sel_file"; then
-        _tmpf="$WORKDIR/sel.tmp"
-        grep -Fvx -- "$_name" "$_sel_file" > "$_tmpf" 2>/dev/null || true
-        mv "$_tmpf" "$_sel_file"
-    else
-        printf '%s\n' "$_name" >> "$_sel_file"
-    fi
-}
-
-tui_draw() {
+dialog_download_to_tmp() {
     _target="$1"
-    _tag="$2"
-    _tools_file="$3"
-    _sel_file="$4"
-    _cursor="$5"
-    _btn="$6"
-    _n="$7"
+    _dest="$WORKDIR/dialog"
 
-    printf '\033[H'
-    printf '\033[2K\r\033[1m  bins installer\033[0m  (repo: %s)\n' "$REPO"
-    printf '\033[2K\r  target: %s   release: %s\n' "$_target" "${_tag:-<none>}"
-    printf '\033[2K\r  install dir: %s\n' "$INSTALL_DIR"
-    printf '\033[2K\r\n'
-    printf '\033[2K\r  Up/Down: move  Space/Enter: toggle  Left/Right: buttons  q: quit\n'
-    printf '\033[2K\r\n'
-
-    _i=0
-    while IFS= read -r _name; do
-        [ -n "$_name" ] || continue
-        if tui_is_selected "$_name" "$_sel_file"; then
-            _mark="x"
-        else
-            _mark=" "
+    # 1) explicit URL
+    if [ -n "${BINS_DIALOG_URL:-}" ]; then
+        _tmp="$WORKDIR/dialog.dl"
+        if download "$BINS_DIALOG_URL" "$_tmp" 2>/dev/null; then
+            if (gzip -dc "$_tmp" | tar -C "$WORKDIR" -xf -) 2>/dev/null; then
+                _found="$(find "$WORKDIR" -type f -name 'dialog' 2>/dev/null | head -n 1 || true)"
+                if [ -n "$_found" ]; then
+                    cp "$_found" "$_dest" 2>/dev/null || true
+                    chmod 0755 "$_dest" 2>/dev/null || true
+                fi
+            else
+                cp "$_tmp" "$_dest" 2>/dev/null || true
+                chmod 0755 "$_dest" 2>/dev/null || true
+            fi
+            if dialog_try_use "$_dest"; then return 0; fi
         fi
-        if [ "$_cursor" -eq "$_i" ]; then
-            printf '\033[2K\r\033[7m> [%s] %-30s\033[0m\n' "$_mark" "$_name"
-        else
-            printf '\033[2K\r  [%s] %-30s\n' "$_mark" "$_name"
+    fi
+
+    # 2) self-hosted in bins releases (when a 'dialog' tool asset exists)
+    _urls=""
+    if [ -n "${BINS_TAG:-}" ]; then
+        _urls="https://github.com/${REPO}/releases/download/${BINS_TAG}/dialog-${_target}.tar.gz"
+    fi
+    _urls="$_urls https://github.com/${REPO}/releases/latest/download/dialog-${_target}.tar.gz"
+
+    for _url in $_urls; do
+        [ -n "$_url" ] || continue
+        _tmp="$WORKDIR/dialog.asset"
+        _ex="$WORKDIR/dlg-ex"
+        rm -rf "$_ex" "$_tmp" 2>/dev/null || true
+        mkdir -p "$_ex"
+        if download "$_url" "$_tmp" 2>/dev/null; then
+            if (gzip -dc "$_tmp" | tar -C "$_ex" -xf -) 2>/dev/null || tar -C "$_ex" -xf "$_tmp" 2>/dev/null; then
+                _found="$(find "$_ex" -type f -name 'dialog' 2>/dev/null | head -n 1 || true)"
+                if [ -n "$_found" ]; then
+                    cp "$_found" "$_dest" 2>/dev/null || true
+                    chmod 0755 "$_dest" 2>/dev/null || true
+                    if dialog_try_use "$_dest"; then return 0; fi
+                fi
+            fi
+            # maybe raw binary
+            cp "$_tmp" "$_dest" 2>/dev/null || true
+            chmod 0755 "$_dest" 2>/dev/null || true
+            if dialog_try_use "$_dest"; then return 0; fi
         fi
-        _i=$((_i + 1))
-    done < "$_tools_file"
+    done
 
-    printf '\033[2K\r\n'
-    _sel_label=" Select "
-    _next_label=" Next "
-    if [ "$_cursor" -eq "$_n" ] && [ "$_btn" -eq 0 ]; then
-        _sel_draw="$(printf '\033[7m[%s]\033[0m' "$_sel_label")"
-    else
-        _sel_draw="$(printf '[%s]' "$_sel_label")"
-    fi
-    if [ "$_cursor" -eq "$_n" ] && [ "$_btn" -eq 1 ]; then
-        _next_draw="$(printf '\033[7m[%s]\033[0m' "$_next_label")"
-    else
-        _next_draw="$(printf '[%s]' "$_next_label")"
-    fi
-    printf '\033[2K\r    %s    %s\n' "$_sel_draw" "$_next_draw"
-    printf '\033[2K\r\n'
-    printf '\033[2K\r  Tip: Select toggles current item. Next installs selected items.\n'
-    printf '\033[J'
-}
-
-tui_count_selected() {
-    _sel_file="$1"
-    if [ ! -f "$_sel_file" ]; then
-        echo 0
-        return
-    fi
-    _c="$(grep -c -v '^[[:space:]]*$' "$_sel_file" 2>/dev/null || true)"
-    printf '%s
-' "${_c:-0}"
-}
-
-tui_name_at() {
-    _tools_file="$1"
-    _idx="$2"
-    _i=0
-    while IFS= read -r _name; do
-        [ -n "$_name" ] || continue
-        if [ "$_i" -eq "$_idx" ]; then
-            printf '%s\n' "$_name"
-            return 0
-        fi
-        _i=$((_i + 1))
-    done < "$_tools_file"
     return 1
 }
 
-tui_run() {
+ensure_dialog() {
+    _target="$1"
+    if have dialog; then
+        DIALOG_BIN="$(command -v dialog)"
+        return 0
+    fi
+    if dialog_download_to_tmp "$_target"; then
+        return 0
+    fi
+    return 1
+}
+
+# ----------------------- TUI (dialog) -----------------------
+
+mark_for() {
+    _name="$1"
+    _sel_file="$2"
+    if grep -Fx -- "$_name" "$_sel_file" >/dev/null 2>&1; then
+        printf '%s' "on"
+    else
+        printf '%s' "off"
+    fi
+}
+
+selected_list() {
+    _sel_file="$1"
+    if [ -f "$_sel_file" ]; then
+        grep -v '^[[:space:]]*$' "$_sel_file" 2>/dev/null || true
+    fi
+}
+
+tui_dialog() {
     _target="$1"
     _tag="$2"
     _bindir="$3"
-
-    if ! tui_has_tty; then
-        log "No TTY detected; falling back to CLI mode."
-        cli_list "$_target" "$_tag"
-        printf '\nEnter tool names to install (space-separated), or empty to cancel: ' >&2
-        _line=""
-        if [ -r /dev/tty ]; then
-            if ! IFS= read -r _line < /dev/tty; then
-                exit 0
-            fi
-        else
-            if ! IFS= read -r _line; then
-                exit 0
-            fi
-        fi
-        [ -n "$_line" ] || exit 0
-        # shellcheck disable=SC2086
-        cli_install "$_target" "$_tag" "$_bindir" $_line
-        return
-    fi
 
     _tools_file="$WORKDIR/tools.list"
     _sel_file="$WORKDIR/selected.list"
     : > "$_sel_file"
     default_tools > "$_tools_file"
 
-    _n=0
-    while IFS= read -r _name; do
-        [ -n "$_name" ] || continue
-        _n=$((_n + 1))
-    done < "$_tools_file"
-
-    _cursor=0
-    _btn=0
-
-    if [ -t 0 ]; then
-        STTY_SAVED="$(stty -g 2>/dev/null || true)"
-        stty -icanon -echo min 1 time 0 2>/dev/null || true
-    else
-        STTY_SAVED="$(stty -g </dev/tty 2>/dev/null || true)"
-        stty -icanon -echo min 1 time 0 </dev/tty 2>/dev/null || true
-    fi
-    TUI_ACTIVE=1
-    printf '\033[?1049h\033[?25l'
+    _default_item="ripgrep"
 
     while :; do
-        tui_draw "$_target" "$_tag" "$_tools_file" "$_sel_file" "$_cursor" "$_btn" "$_n"
-        _key="$(tui_read_key)" || _key="quit"
+        # Build checklist args: tag item status
+        set --
+        while IFS= read -r _name; do
+            [ -n "$_name" ] || continue
+            _status="$(mark_for "$_name" "$_sel_file")"
+            set -- "$@" "$_name" "$_name" "$_status"
+        done < "$_tools_file"
 
-        case "$_key" in
-            up)
-                if [ "$_cursor" -gt 0 ]; then _cursor=$((_cursor - 1)); fi
+        _out="$WORKDIR/dialog.out"
+        _rc=0
+
+        # Two visible buttons: Select (OK) and Next (Extra). No Cancel button.
+        # - Arrow keys move in list; Space toggles; Tab switches buttons.
+        # - Enter on [Select] keeps current choices and stays in dialog.
+        # - Enter on [Next] proceeds to install.
+        if [ -t 0 ]; then
+            "$DIALOG_BIN" \
+                --clear \
+                --title "bins installer" \
+                --ok-label "Select" \
+                --extra-button --extra-label "Next" \
+                --no-cancel \
+                --default-item "$_default_item" \
+                --checklist "Target: ${_target}\nRelease: ${_tag:-<none>}\nInstall dir: ${_bindir}\n\nArrows: move  Space: toggle  Tab: switch buttons\n[Select] = save selection, [Next] = install" \
+                22 78 14 \
+                "$@" 2> "$_out" || _rc=$?
+        else
+            "$DIALOG_BIN" \
+                --clear \
+                --title "bins installer" \
+                --ok-label "Select" \
+                --extra-button --extra-label "Next" \
+                --no-cancel \
+                --default-item "$_default_item" \
+                --checklist "Target: ${_target}\nRelease: ${_tag:-<none>}\nInstall dir: ${_bindir}\n\nArrows: move  Space: toggle  Tab: switch buttons\n[Select] = save selection, [Next] = install" \
+                22 78 14 \
+                "$@" </dev/tty 2> "$_out" || _rc=$?
+        fi
+
+        _raw="$(cat "$_out" 2>/dev/null || true)"
+
+        # dialog returns quoted tags like: "ripgrep" "jq"
+        # normalize to one per line
+        : > "$_sel_file"
+        if [ -n "$_raw" ]; then
+            # strip quotes, split by whitespace
+            for _tok in $_raw; do
+                _tok="${_tok%\"}"
+                _tok="${_tok#\"}"
+                _tok="${_tok%\'}"
+                _tok="${_tok#\'}"
+                [ -n "$_tok" ] && printf '%s\n' "$_tok" >> "$_sel_file"
+            done
+        fi
+
+        # keep focus on first selected if any
+        _first="$(selected_list "$_sel_file" | head -n 1 || true)"
+        [ -n "$_first" ] && _default_item="$_first"
+
+        case "$_rc" in
+            0)
+                # Select: selection saved in _sel_file; stay in dialog
                 ;;
-            down)
-                if [ "$_cursor" -lt "$_n" ]; then _cursor=$((_cursor + 1)); fi
+            3)
+                # Next: proceed
+                break
                 ;;
-            left)
-                if [ "$_cursor" -eq "$_n" ] && [ "$_btn" -gt 0 ]; then _btn=$((_btn - 1)); fi
-                ;;
-            right)
-                if [ "$_cursor" -eq "$_n" ] && [ "$_btn" -lt 1 ]; then _btn=$((_btn + 1)); fi
-                ;;
-            space|enter)
-                if [ "$_cursor" -lt "$_n" ]; then
-                    _cur_name="$(tui_name_at "$_tools_file" "$_cursor" 2>/dev/null || true)"
-                    if [ -n "${_cur_name:-}" ]; then
-                        if [ "$_key" = "space" ]; then
-                            tui_toggle "$_cur_name" "$_sel_file"
-                        else
-                            # Enter on item: toggle too (kconfig-like friendly)
-                            tui_toggle "$_cur_name" "$_sel_file"
-                        fi
-                    fi
-                else
-                    # Bottom buttons
-                    if [ "$_btn" -eq 0 ]; then
-                        # Select button: toggle currently highlighted item (or last item)
-                        _idx="$((_n - 1))"
-                        if [ "$_idx" -ge 0 ]; then
-                            _cur_name="$(tui_name_at "$_tools_file" "$_idx" 2>/dev/null || true)"
-                            [ -n "${_cur_name:-}" ] && tui_toggle "$_cur_name" "$_sel_file"
-                        fi
-                    else
-                        # Next
-                        break
-                    fi
-                fi
-                ;;
-            quit)
-                stty "$STTY_SAVED" 2>/dev/null || true
-                printf '\033[0m\033[?25h\033[?1049l'
-                TUI_ACTIVE=""
-                STTY_SAVED=""
+            1|255)
+                clear 2>/dev/null || true
                 log "Cancelled."
                 exit 0
                 ;;
-            *) ;;
+            *)
+                clear 2>/dev/null || true
+                log "Cancelled."
+                exit 0
+                ;;
         esac
     done
 
-    stty "$STTY_SAVED" 2>/dev/null || true
-    printf '\033[0m\033[?25h\033[?1049l'
-    TUI_ACTIVE=""
-    STTY_SAVED=""
+    clear 2>/dev/null || true
 
-    _count="$(tui_count_selected "$_sel_file")"
-    if [ "${_count:-0}" -eq 0 ]; then
+    _count="$(grep -c -v '^[[:space:]]*$' "$_sel_file" 2>/dev/null || true)"
+    _count="${_count:-0}"
+    if [ "$_count" -eq 0 ]; then
         log "No tools selected."
         exit 0
     fi
@@ -535,6 +463,42 @@ tui_run() {
 
     cli_install "$_target" "$_tag" "$_bindir" "$@"
 }
+
+# ----------------------- TUI fallback (plain CLI prompt) -----------------------
+
+tui_plain() {
+    _target="$1"
+    _tag="$2"
+    _bindir="$3"
+    cli_list "$_target" "$_tag"
+    printf '\nEnter tool names to install (space-separated), or empty to cancel: ' >&2
+    _line=""
+    if [ -r /dev/tty ]; then
+        IFS= read -r _line < /dev/tty || exit 0
+    else
+        IFS= read -r _line || exit 0
+    fi
+    [ -n "$_line" ] || exit 0
+    # shellcheck disable=SC2086
+    cli_install "$_target" "$_tag" "$_bindir" $_line
+}
+
+tui_run() {
+    _target="$1"
+    _tag="$2"
+    _bindir="$3"
+
+    if ensure_dialog "$_target"; then
+        tui_dialog "$_target" "$_tag" "$_bindir"
+        return
+    fi
+
+    log "dialog not found and auto-download failed; falling back to plain CLI prompt."
+    log "Tip: install dialog, or set BINS_DIALOG_URL to a static dialog binary/archive."
+    tui_plain "$_target" "$_tag" "$_bindir"
+}
+
+# ----------------------- main -----------------------
 
 main() {
     make_workdir

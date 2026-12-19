@@ -15,7 +15,7 @@ This repo builds portable Linux CLI binaries using:
 ## Quick install (TUI / CLI)
 
 ```bash
-# One-liner (TUI, kconfig-style: arrows + [Select] / [Next])
+# One-liner (TUI via dialog, kconfig-style buttons: [Select] / [Next])
 curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | sh
 
 # One-liner (install specific tools)
@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | sh 
 curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | sh -s -- --target aarch64-linux-musl install ripgrep
 
 # Local usage
-./bins.sh            # TUI
+./bins.sh            # TUI (dialog; auto-download to tmpdir if missing)
 ./bins.sh list
 ./bins.sh install ripgrep fd jq
 ./bins.sh install --all
