@@ -40,11 +40,42 @@ VERSION="$(field version)"
 log "tool=$TOOL version=$VERSION target=$TARGET strategy=$STRATEGY"
 
 case "$TARGET" in
-  x86_64-linux-musl)  ZIG_TARGET="x86_64-linux-musl";  GOARCH=amd64; GOARM=; RUST_TARGET="x86_64-unknown-linux-musl" ;;
-  aarch64-linux-musl) ZIG_TARGET="aarch64-linux-musl"; GOARCH=arm64; GOARM=; RUST_TARGET="aarch64-unknown-linux-musl" ;;
-  armv7-linux-musleabihf) ZIG_TARGET="arm-linux-musleabihf"; GOARCH=arm; GOARM=7; RUST_TARGET="armv7-unknown-linux-musleabihf" ;;
-  *) die "unsupported target: $TARGET" ;;
+  x86_64-linux-musl)        ZIG_TARGET="x86_64-linux-musl";      GOARCH=amd64; GOARM=; GO386=; GOMIPS=; RUST_TARGET="x86_64-unknown-linux-musl" ;;
+  x86_64-linux-muslx32)     ZIG_TARGET="x86_64-linux-muslx32";   GOARCH=amd64; GOARM=; GO386=; GOMIPS=; RUST_TARGET="" ;; # rust/go have no muslx32
+  i486-linux-musl)          ZIG_TARGET="x86-linux-musl";         GOARCH=386;   GOARM=; GO386=softfloat; GOMIPS=; RUST_TARGET="i586-unknown-linux-musl" ;;
+  i686-linux-musl)          ZIG_TARGET="x86-linux-musl";         GOARCH=386;   GOARM=; GO386=softfloat; GOMIPS=; RUST_TARGET="i686-unknown-linux-musl" ;;
+  aarch64-linux-musl)       ZIG_TARGET="aarch64-linux-musl";     GOARCH=arm64; GOARM=; GO386=; GOMIPS=; RUST_TARGET="aarch64-unknown-linux-musl" ;;
+  aarch64_be-linux-musl)    ZIG_TARGET="aarch64_be-linux-musl";  GOARCH=arm64; GOARM=; GO386=; GOMIPS=; RUST_TARGET="" ;;
+  armv7-linux-musleabihf)   ZIG_TARGET="arm-linux-musleabihf";   GOARCH=arm;   GOARM=7; GO386=; GOMIPS=; RUST_TARGET="armv7-unknown-linux-musleabihf" ;;
+  armv7-linux-musleabi)     ZIG_TARGET="arm-linux-musleabi";     GOARCH=arm;   GOARM=7; GO386=; GOMIPS=; RUST_TARGET="armv7-unknown-linux-musleabi" ;;
+  armv6-linux-musleabihf)   ZIG_TARGET="arm-linux-musleabihf";   GOARCH=arm;   GOARM=6; GO386=; GOMIPS=; RUST_TARGET="arm-unknown-linux-musleabihf" ;;
+  armv6-linux-musleabi)     ZIG_TARGET="arm-linux-musleabi";     GOARCH=arm;   GOARM=6; GO386=; GOMIPS=; RUST_TARGET="arm-unknown-linux-musleabi" ;;
+  armv5-linux-musleabihf)   ZIG_TARGET="arm-linux-musleabihf";   GOARCH=arm;   GOARM=5; GO386=; GOMIPS=; RUST_TARGET="arm-unknown-linux-musleabihf" ;;
+  armv5-linux-musleabi)     ZIG_TARGET="arm-linux-musleabi";     GOARCH=arm;   GOARM=5; GO386=; GOMIPS=; RUST_TARGET="arm-unknown-linux-musleabi" ;;
+  armeb-linux-musleabihf)   ZIG_TARGET="armeb-linux-musleabihf"; GOARCH=armbe; GOARM=5; GO386=; GOMIPS=; RUST_TARGET="" ;;
+  armeb-linux-musleabi)     ZIG_TARGET="armeb-linux-musleabi";   GOARCH=armbe; GOARM=5; GO386=; GOMIPS=; RUST_TARGET="" ;;
+  riscv64-linux-musl)       ZIG_TARGET="riscv64-linux-musl";     GOARCH=riscv64; GOARM=; GO386=; GOMIPS=; RUST_TARGET="riscv64gc-unknown-linux-musl" ;;
+  riscv32-linux-musl)       ZIG_TARGET="riscv32-linux-musl";     GOARCH=riscv32; GOARM=; GO386=; GOMIPS=; RUST_TARGET="riscv32gc-unknown-linux-musl" ;;
+  loongarch64-linux-musl)   ZIG_TARGET="loongarch64-linux-musl"; GOARCH=loong64; GOARM=; GO386=; GOMIPS=; RUST_TARGET="loongarch64-unknown-linux-musl" ;;
+  powerpc-linux-musl)       ZIG_TARGET="powerpc-linux-musl";     GOARCH=ppc;   GOARM=; GO386=; GOMIPS=; RUST_TARGET="powerpc-unknown-linux-musl" ;;
+  powerpc-linux-muslsf)     ZIG_TARGET="powerpc-linux-musl";     GOARCH=ppc;   GOARM=; GO386=; GOMIPS=; RUST_TARGET="" ;;
+  powerpc64-linux-musl)     ZIG_TARGET="powerpc64-linux-musl";   GOARCH=ppc64; GOARM=; GO386=; GOMIPS=; RUST_TARGET="powerpc64-unknown-linux-musl" ;;
+  powerpc64le-linux-musl)   ZIG_TARGET="powerpc64le-linux-musl"; GOARCH=ppc64le; GOARM=; GO386=; GOMIPS=; RUST_TARGET="powerpc64le-unknown-linux-musl" ;;
+  powerpcle-linux-musl)     ZIG_TARGET="powerpcle-linux-musl";   GOARCH=ppcle; GOARM=; GO386=; GOMIPS=; RUST_TARGET="" ;;
+  powerpcle-linux-muslsf)   ZIG_TARGET="powerpcle-linux-musl";   GOARCH=ppcle; GOARM=; GO386=; GOMIPS=; RUST_TARGET="" ;;
+  s390x-linux-musl)         ZIG_TARGET="s390x-linux-musl";       GOARCH=s390x; GOARM=; GO386=; GOMIPS=; RUST_TARGET="s390x-unknown-linux-musl" ;;
+  mips-linux-musl)          ZIG_TARGET="mips-linux-musl";        GOARCH=mips;  GOARM=; GO386=; GOMIPS=hardfloat; RUST_TARGET="mips-unknown-linux-musl" ;;
+  mips-linux-muslsf)        ZIG_TARGET="mips-linux-muslsf";      GOARCH=mips;  GOARM=; GO386=; GOMIPS=softfloat; RUST_TARGET="mips-unknown-linux-musl" ;;
+  mipsel-linux-musl)        ZIG_TARGET="mipsel-linux-musl";      GOARCH=mipsle;GOARM=; GO386=; GOMIPS=hardfloat; RUST_TARGET="mipsel-unknown-linux-musl" ;;
+  mipsel-linux-muslsf)      ZIG_TARGET="mipsel-linux-muslsf";    GOARCH=mipsle;GOARM=; GO386=; GOMIPS=softfloat; RUST_TARGET="mipsel-unknown-linux-musl" ;;
+  mips64-linux-musl)        ZIG_TARGET="mips64-linux-musl";      GOARCH=mips64;GOARM=; GO386=; GOMIPS=hardfloat; RUST_TARGET="mips64-unknown-linux-muslabi64" ;;
+  mips64-linux-muslsf)      ZIG_TARGET="mips64-linux-muslsf";    GOARCH=mips64;GOARM=; GO386=; GOMIPS=softfloat; RUST_TARGET="" ;;
+  mips64el-linux-musl)      ZIG_TARGET="mips64el-linux-musl";    GOARCH=mips64le;GOARM=;GO386=; GOMIPS=hardfloat; RUST_TARGET="mips64el-unknown-linux-muslabi64" ;;
+  mips64el-linux-muslsf)    ZIG_TARGET="mips64el-linux-muslsf";  GOARCH=mips64le;GOARM=;GO386=; GOMIPS=softfloat; RUST_TARGET="" ;;
+  *) die "unsupported target: $TARGET (add mapping in scripts/build-one.sh)" ;;
 esac
+
+export GOARCH GOARM GO386 GOMIPS
 
 ensure_zig() {
   if have zig; then return 0; fi
@@ -81,11 +112,14 @@ build_go_static() {
   git clone --depth 1 --branch "$tag" "$repo" "$src"
   cd "$src"
   export CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH"
-  if [ -n "$GOARM" ]; then export GOARM="$GOARM"; else unset GOARM 2>/dev/null || true; fi
+  if [ -n "${GOARM:-}" ]; then export GOARM="$GOARM"; else unset GOARM 2>/dev/null || true; fi
+  if [ -n "${GO386:-}" ]; then export GO386="$GO386"; else unset GO386 2>/dev/null || true; fi
+  if [ -n "${GOMIPS:-}" ]; then export GOMIPS="$GOMIPS"; else unset GOMIPS 2>/dev/null || true; fi
   go build -trimpath -ldflags='-s -w -buildid=' -o "$DIST/$TOOL" "$pkg"
 }
 
 build_rust_musl() {
+  [ -n "${RUST_TARGET:-}" ] || die "rust-musl target mapping not available for $TARGET"
   ensure_rust_target
   local repo tag
   repo="$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['source']['repo'])" "$TOOL_JSON")"
@@ -128,7 +162,11 @@ build_repackage() {
       case "$TARGET" in
         x86_64-linux-musl) arch_os="x86_64-linux" ;;
         aarch64-linux-musl) arch_os="aarch64-linux" ;;
-        *) die "zig repackage unsupported target $TARGET" ;;
+        i486-linux-musl|i686-linux-musl) arch_os="x86-linux" ;;
+        armv7-linux-musleabihf|armv7-linux-musleabi|armv6-linux-musleabihf|armv6-linux-musleabi|armv5-linux-musleabihf|armv5-linux-musleabi) arch_os="arm-linux" ;;
+        riscv64-linux-musl) arch_os="riscv64-linux" ;;
+        powerpc64le-linux-musl) arch_os="powerpc64le-linux" ;;
+        *) die "zig repackage unsupported target $TARGET (use zig source build or add mapping)" ;;
       esac
       local url="https://ziglang.org/download/${VERSION}/zig-${arch_os}-${VERSION}.tar.xz"
       local tmp="$WORK/zig.tar.xz"
@@ -141,7 +179,17 @@ build_repackage() {
       case "$TARGET" in
         x86_64-linux-musl) arch="amd64" ;;
         aarch64-linux-musl) arch="arm64" ;;
-        *) die "go repackage unsupported target $TARGET" ;;
+        i486-linux-musl|i686-linux-musl) arch="386" ;;
+        armv7-linux-musleabihf|armv7-linux-musleabi|armv6-linux-musleabihf|armv6-linux-musleabi|armv5-linux-musleabihf|armv5-linux-musleabi) arch="armv6l" ;;
+        riscv64-linux-musl) arch="riscv64" ;;
+        loongarch64-linux-musl) arch="loong64" ;;
+        powerpc64le-linux-musl) arch="ppc64le" ;;
+        s390x-linux-musl) arch="s390x" ;;
+        mips-linux-musl|mips-linux-muslsf) arch="mips" ;;
+        mipsel-linux-musl|mipsel-linux-muslsf) arch="mipsle" ;;
+        mips64-linux-musl|mips64-linux-muslsf) arch="mips64" ;;
+        mips64el-linux-musl|mips64el-linux-muslsf) arch="mips64le" ;;
+        *) die "go repackage unsupported target $TARGET (upstream may not provide this arch)" ;;
       esac
       local url="https://go.dev/dl/go${VERSION}.linux-${arch}.tar.gz"
       local tmp="$WORK/go.tgz"
@@ -156,7 +204,14 @@ build_repackage() {
       case "$TARGET" in
         x86_64-linux-musl) rtarget="x86_64-unknown-linux-musl" ;;
         aarch64-linux-musl) rtarget="aarch64-unknown-linux-musl" ;;
-        *) die "rustup-init unsupported target $TARGET" ;;
+        armv7-linux-musleabihf) rtarget="armv7-unknown-linux-musleabihf" ;;
+        armv7-linux-musleabi) rtarget="armv7-unknown-linux-musleabi" ;;
+        i686-linux-musl) rtarget="i686-unknown-linux-musl" ;;
+        powerpc64le-linux-musl) rtarget="powerpc64le-unknown-linux-musl" ;;
+        riscv64-linux-musl) rtarget="riscv64gc-unknown-linux-musl" ;;
+        loongarch64-linux-musl) rtarget="loongarch64-unknown-linux-musl" ;;
+        s390x-linux-musl) rtarget="s390x-unknown-linux-musl" ;;
+        *) die "rustup-init unsupported target $TARGET (upstream may not provide this arch)" ;;
       esac
       curl -fsSL -o "$DIST/rustup-init" "https://static.rust-lang.org/rustup/dist/${rtarget}/rustup-init"
       chmod +x "$DIST/rustup-init"

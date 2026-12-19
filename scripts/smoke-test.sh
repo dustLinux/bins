@@ -22,9 +22,24 @@ fi
 run_bin() {
   local qemu=""
   case "$TARGET" in
-    x86_64-linux-musl) qemu="" ;;
+    x86_64-linux-musl|x86_64-linux-muslx32) qemu="" ;;
+    i486-linux-musl|i686-linux-musl) qemu="qemu-i386-static" ;;
     aarch64-linux-musl) qemu="qemu-aarch64-static" ;;
-    armv7-linux-musleabihf) qemu="qemu-arm-static" ;;
+    aarch64_be-linux-musl) qemu="qemu-aarch64_be-static" ;;
+    armv7-linux-musleabihf|armv7-linux-musleabi|armv6-linux-musleabihf|armv6-linux-musleabi|armv5-linux-musleabihf|armv5-linux-musleabi) qemu="qemu-arm-static" ;;
+    armeb-linux-musleabihf|armeb-linux-musleabi) qemu="qemu-armeb-static" ;;
+    riscv64-linux-musl) qemu="qemu-riscv64-static" ;;
+    riscv32-linux-musl) qemu="qemu-riscv32-static" ;;
+    loongarch64-linux-musl) qemu="qemu-loongarch64-static" ;;
+    powerpc-linux-musl|powerpc-linux-muslsf) qemu="qemu-ppc-static" ;;
+    powerpc64-linux-musl) qemu="qemu-ppc64-static" ;;
+    powerpc64le-linux-musl) qemu="qemu-ppc64le-static" ;;
+    powerpcle-linux-musl|powerpcle-linux-muslsf) qemu="qemu-ppcle-static" ;;
+    s390x-linux-musl) qemu="qemu-s390x-static" ;;
+    mips-linux-musl|mips-linux-muslsf) qemu="qemu-mips-static" ;;
+    mipsel-linux-musl|mipsel-linux-muslsf) qemu="qemu-mipsel-static" ;;
+    mips64-linux-musl|mips64-linux-muslsf) qemu="qemu-mips64-static" ;;
+    mips64el-linux-musl|mips64el-linux-muslsf) qemu="qemu-mips64el-static" ;;
   esac
   if [ -n "$qemu" ]; then
     if command -v "$qemu" >/dev/null 2>&1; then

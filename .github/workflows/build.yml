@@ -12,7 +12,7 @@ on:
         required: false
         default: 'all'
       target:
-        description: 'Target (x86_64-linux-musl, aarch64-linux-musl, or "default")'
+        description: 'Target: default | all | or specific (e.g. x86_64-linux-musl, riscv64-linux-musl, ...)'
         required: false
         default: 'default'
 
@@ -37,6 +37,7 @@ jobs:
           m = json.load(open('manifest/tools.json'))
           want_tool = os.environ.get('INPUT_TOOL') or 'all'
           want_target = os.environ.get('INPUT_TARGET') or 'default'
+          all_targets = m['defaults'].get('all_targets') or m['defaults'].get('targets') or []
           items = []
           for t in m['tools']:
             if t.get('status') == 'special':
@@ -44,16 +45,31 @@ jobs:
             if want_tool not in ('', 'all') and t['name'] != want_tool:
               continue
             targets = t.get('targets') or m['defaults']['targets']
-            if want_target not in ('', 'default'):
+            if want_target == 'all':
+              targets = all_targets
+            elif want_target not in ('', 'default'):
               targets = [want_target]
+            else:
+              # default CI set
+              targets = m['defaults'].get('targets') or targets
             if t.get('strategy') not in ('go-static','rust-musl','zig-cc-musl','repackage-official','repackage-or-aosp'):
               continue
             for tgt in targets:
               if t['name'] == 'adb' and tgt != 'x86_64-linux-musl':
                 continue
+              # avoid impossible repackages on exotic arches unless explicitly requested
+              if want_target in ('', 'default') and t.get('strategy','').startswith('repackage') and tgt not in m['defaults'].get('targets', []):
+                continue
               items.append({'tool': t['name'], 'target': tgt, 'strategy': t.get('strategy','')})
+          # de-dupe
+          seen=set(); dedup=[]
+          for it in items:
+            k=(it['tool'],it['target'])
+            if k in seen: continue
+            seen.add(k); dedup.append(it)
+          items=dedup
           ev = os.environ.get('GITHUB_EVENT_NAME','')
-          if ev in ('push','pull_request') and want_tool in ('', 'all'):
+          if ev in ('push','pull_request') and want_tool in ('', 'all') and want_target in ('', 'default'):
             core = {'ripgrep','fd','fzf','jq','yq','uv','htop','tmux','curl','busybox','zstd','runsc'}
             filtered = [i for i in items if i['tool'] in core]
             items = filtered or items[:12]

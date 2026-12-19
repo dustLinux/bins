@@ -15,25 +15,69 @@ This repo builds portable Linux CLI binaries using:
 ## Quick install (TUI / CLI)
 
 ```bash
-# TUI (downloads dialog to tmpdir if needed)
-./bins.sh
+# One-liner (downloads installer script and runs it)
+curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | bash
 
-# CLI
+# One-liner (install specific tools)
+curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | bash -s -- install ripgrep fd jq
+
+# One-liner (all baseline tools)
+curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | bash -s -- install --all
+
+# Pick a specific arch target
+curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | bash -s -- --target aarch64-linux-musl install ripgrep
+
+# Local usage
+./bins.sh            # TUI (downloads dialog to tmpdir if needed)
 ./bins.sh list
 ./bins.sh install ripgrep fd jq
 ./bins.sh install --all
-./bins.sh install --target aarch64-linux-musl ripgrep
 ```
+
+> If you prefer `wget`: `wget -qO- https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | bash`
 
 The script detects your OS/arch, fetches release assets from this repo, verifies SHA256 (when available), and installs binaries into `~/.local/bin` (or a custom dir).
 
 ## Targets (build matrix)
 
-| Target | Arch | Notes |
-|---|---:|---|
-| `x86_64-linux-musl` | amd64 | Tier 1, native smoke test |
-| `aarch64-linux-musl` | arm64 | Tier 1, QEMU smoke test |
-| `armv7-linux-musleabihf` | armv7 | Tier 2 (opt-in per tool) |
+The repo is configured for **all common musl Linux targets** (build support depends on the tool/toolchain; unsupported combos fail per-target, not globally).
+
+| Target | Arch/ABI |
+|---|---|
+| `x86_64-linux-musl` | x86_64 |
+| `x86_64-linux-muslx32` | x86_64 x32 (C/C++ via zig; Go/Rust limited) |
+| `i486-linux-musl` | x86 (i486) |
+| `i686-linux-musl` | x86 (i686) |
+| `aarch64-linux-musl` | ARM64 |
+| `aarch64_be-linux-musl` | ARM64 big-endian |
+| `armv7-linux-musleabihf` | ARMv7 hard-float |
+| `armv7-linux-musleabi` | ARMv7 soft-float EABI |
+| `armv6-linux-musleabihf` | ARMv6 hard-float |
+| `armv6-linux-musleabi` | ARMv6 soft-float EABI |
+| `armv5-linux-musleabihf` | ARMv5 hard-float |
+| `armv5-linux-musleabi` | ARMv5 soft-float EABI |
+| `armeb-linux-musleabihf` | ARM BE hard-float |
+| `armeb-linux-musleabi` | ARM BE soft-float |
+| `riscv64-linux-musl` | RISC-V 64 |
+| `riscv32-linux-musl` | RISC-V 32 |
+| `loongarch64-linux-musl` | LoongArch64 |
+| `powerpc-linux-musl` | PowerPC 32 |
+| `powerpc-linux-muslsf` | PowerPC 32 soft-float |
+| `powerpc64-linux-musl` | PowerPC64 BE |
+| `powerpc64le-linux-musl` | PowerPC64 LE |
+| `powerpcle-linux-musl` | PowerPC LE |
+| `powerpcle-linux-muslsf` | PowerPC LE soft-float |
+| `s390x-linux-musl` | s390x |
+| `mips-linux-musl` | MIPS big-endian |
+| `mips-linux-muslsf` | MIPS soft-float |
+| `mipsel-linux-musl` | MIPS LE |
+| `mipsel-linux-muslsf` | MIPS LE soft-float |
+| `mips64-linux-musl` | MIPS64 |
+| `mips64-linux-muslsf` | MIPS64 soft-float |
+| `mips64el-linux-musl` | MIPS64 LE |
+| `mips64el-linux-muslsf` | MIPS64 LE soft-float |
+
+CI default is a small Tier-1 set (`x86_64`, `aarch64`) for speed; run workflow manually with `target=all` (or a specific target) for full coverage.
 
 ## Requested tools
 

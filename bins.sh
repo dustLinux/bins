@@ -42,9 +42,28 @@ detect_target() {
   [ "$os" = "linux" ] || die "only Linux is supported (got $os)"
   case "$arch" in
     x86_64|amd64) echo "x86_64-linux-musl" ;;
+    x86|i486|i586) echo "i486-linux-musl" ;;
+    i686) echo "i686-linux-musl" ;;
     aarch64|arm64) echo "aarch64-linux-musl" ;;
-    armv7l|armv7) echo "armv7-linux-musleabihf" ;;
-    *) die "unsupported arch: $arch" ;;
+    aarch64_be) echo "aarch64_be-linux-musl" ;;
+    armv7l|armv7|armv7hl) echo "armv7-linux-musleabihf" ;;
+    armv6l|armv6) echo "armv6-linux-musleabihf" ;;
+    armv5l|armv5tel|armel) echo "armv5-linux-musleabi" ;;
+    armhf) echo "armv7-linux-musleabihf" ;;
+    riscv64) echo "riscv64-linux-musl" ;;
+    riscv32) echo "riscv32-linux-musl" ;;
+    loongarch64) echo "loongarch64-linux-musl" ;;
+    ppc|powerpc) echo "powerpc-linux-musl" ;;
+    ppc64|powerpc64) echo "powerpc64-linux-musl" ;;
+    ppc64le|powerpc64le) echo "powerpc64le-linux-musl" ;;
+    ppc64el) echo "powerpc64le-linux-musl" ;;
+    ppcsle|ppcle|powerpcle) echo "powerpcle-linux-musl" ;;
+    s390x) echo "s390x-linux-musl" ;;
+    mips) echo "mips-linux-musl" ;;
+    mipsel|mipsle) echo "mipsel-linux-musl" ;;
+    mips64) echo "mips64-linux-musl" ;;
+    mips64el|mips64le) echo "mips64el-linux-musl" ;;
+    *) die "unsupported arch: $arch (set BINS_TARGET manually)" ;;
   esac
 }
 
@@ -240,23 +259,53 @@ cli_install() {
 usage() {
   cat <<EOF
 Usage:
-  $0                       # TUI (or interactive CLI fallback)
-  $0 list                  # list tools / config
-  $0 install <tool...>     # install specific tools
-  $0 install --all         # install baseline tools
+  $0                                 # TUI (or interactive CLI fallback)
+  $0 list                            # list tools / config
+  $0 install <tool...>               # install specific tools
+  $0 install --all                   # install baseline tools
+  $0 --target <target> install --all # install for specific target
+
+Options:
+  --target <target>   Override detected target (musl)
+  --tag <tag>         Release tag (default: latest)
+  --dir <dir>         Install dir (default: ~/.local/bin)
 
 Env:
   BINS_REPO=dustLinux/bins
-  BINS_INSTALL_DIR=\$HOME/.local/bin
-  BINS_TAG=vX.Y.Z          # override release tag (default: latest)
-  BINS_TARGET=x86_64-linux-musl|aarch64-linux-musl|armv7-linux-musleabihf
+  BINS_INSTALL_DIR=$HOME/.local/bin
+  BINS_TAG=vX.Y.Z
+  BINS_TARGET=<musl-target>
+
+Examples:
+  curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | bash
+  curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | bash -s -- install --all
+  curl -fsSL https://raw.githubusercontent.com/dustLinux/bins/master/bins.sh | bash -s -- --target aarch64-linux-musl install ripgrep jq
 EOF
 }
 
 main() {
   local cmd="${1:-tui}"
-  local target="${BINS_TARGET:-$(detect_target)}"
+  local target="${BINS_TARGET:-}"
   local tag="${BINS_TAG:-}"
+
+  # parse global flags
+  local args=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --target) target="$2"; shift 2 ;;
+      --target=*) target="${1#*=}"; shift ;;
+      --tag) tag="$2"; shift 2 ;;
+      --tag=*) tag="${1#*=}"; shift ;;
+      --dir) INSTALL_DIR="$2"; shift 2 ;;
+      --dir=*) INSTALL_DIR="${1#*=}"; shift ;;
+      -h|--help|help) usage; exit 0 ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  set -- "${args[@]:-}"
+  cmd="${1:-tui}"
+
+  [ -n "$target" ] || target="$(detect_target)"
   if [ -z "$tag" ]; then
     tag="$(api_latest_release 2>/dev/null || true)"
   fi
@@ -275,7 +324,6 @@ main() {
         cli_install "$target" "$tag" "$INSTALL_DIR" "$@"
       fi
       ;;
-    -h|--help|help) usage ;;
     *) usage; exit 2 ;;
   esac
 }
