@@ -1,0 +1,145 @@
+name: build-bins
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tool:
+        description: 'Tool name from manifest/tools.json (or "all")'
+        required: false
+        default: 'all'
+      target:
+        description: 'Target (x86_64-linux-musl, aarch64-linux-musl, or "default")'
+        required: false
+        default: 'default'
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.mk.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: mk
+        name: Build matrix from manifest
+        env:
+          INPUT_TOOL: ${{ github.event.inputs.tool }}
+          INPUT_TARGET: ${{ github.event.inputs.target }}
+        run: |
+          python3 - <<'PY' > matrix.json
+          import json, os
+          m = json.load(open('manifest/tools.json'))
+          want_tool = os.environ.get('INPUT_TOOL') or 'all'
+          want_target = os.environ.get('INPUT_TARGET') or 'default'
+          items = []
+          for t in m['tools']:
+            if t.get('status') == 'special':
+              continue
+            if want_tool not in ('', 'all') and t['name'] != want_tool:
+              continue
+            targets = t.get('targets') or m['defaults']['targets']
+            if want_target not in ('', 'default'):
+              targets = [want_target]
+            if t.get('strategy') not in ('go-static','rust-musl','zig-cc-musl','repackage-official','repackage-or-aosp'):
+              continue
+            for tgt in targets:
+              if t['name'] == 'adb' and tgt != 'x86_64-linux-musl':
+                continue
+              items.append({'tool': t['name'], 'target': tgt, 'strategy': t.get('strategy','')})
+          ev = os.environ.get('GITHUB_EVENT_NAME','')
+          if ev in ('push','pull_request') and want_tool in ('', 'all'):
+            core = {'ripgrep','fd','fzf','jq','yq','uv','htop','tmux','curl','busybox','zstd','runsc'}
+            filtered = [i for i in items if i['tool'] in core]
+            items = filtered or items[:12]
+          print(json.dumps({'include': items}))
+          PY
+          echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
+          echo "Matrix:"; cat matrix.json
+
+  build:
+    needs: prepare
+    if: ${{ needs.prepare.outputs.matrix != '{"include":[]}' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    name: build ${{ matrix.tool }} (${{ matrix.target }})
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        if: ${{ matrix.strategy == 'go-static' }}
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+
+      - name: Setup Rust
+        if: ${{ matrix.strategy == 'rust-musl' }}
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config curl file unzip xz-utils python3 git \
+            qemu-user-static binfmt-support musl-tools
+
+      - name: Build
+        env:
+          ZIG_VERSION: '0.14.0'
+        run: |
+          chmod +x scripts/build-one.sh scripts/smoke-test.sh
+          ./scripts/build-one.sh "${{ matrix.tool }}" "${{ matrix.target }}"
+
+      - name: Smoke test
+        run: |
+          BIN="dist/${{ matrix.target }}/${{ matrix.tool }}"
+          if [ -f "$BIN" ]; then
+            ./scripts/smoke-test.sh "$BIN" "${{ matrix.target }}"
+          else
+            echo "No single-file binary produced (possibly repackaged toolchain dir); listing dist/"
+            find dist -maxdepth 4 -type f | head -n 60 || true
+          fi
+
+      - name: Package artifact
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          if [ -d "dist/${{ matrix.target }}" ]; then
+            tar -C dist -czf "out/${{ matrix.tool }}-${{ matrix.target }}.tar.gz" "${{ matrix.target }}"
+          fi
+          (cd out && sha256sum * > SHA256SUMS || true)
+          ls -la out
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.tool }}-${{ matrix.target }}
+          path: out/*
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd release
+          rm -f SHA256SUMS
+          sha256sum *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          generate_release_notes: true

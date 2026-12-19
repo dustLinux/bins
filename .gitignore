@@ -1,0 +1,12 @@
+.work/
+.cache/
+dist/
+out/
+*.tar.gz
+*.zip
+__pycache__/
+version-report.md
+update-plan.md
+triage.md
+comment.md
+issue-body.md

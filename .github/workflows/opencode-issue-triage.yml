@@ -1,0 +1,65 @@
+name: opencode-issue-triage
+
+on:
+  issues:
+    types: [opened, reopened, edited]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  triage:
+    if: >-
+      github.event_name == 'issues' ||
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/opencode'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OpenCode
+        run: |
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
+      - name: Triage issue with OpenCode
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          REPO: ${{ github.repository }}
+        run: |
+          opencode run --agent issue-triage "Triage this GitHub issue for repo ${REPO}.
+
+Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}
+
+Body:
+${ISSUE_BODY}
+
+Use the repository context (manifest/tools.json, scripts/, recipes/, workflows).
+Return:
+1) classification
+2) affected tool/target/strategy
+3) feasibility/risk notes
+4) concrete next steps (files to change)
+5) suggested labels and a short reply text for the issue author.
+Do not modify files." > triage.md || true
+
+      - name: Post triage comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ -s triage.md ]; then
+            {
+              echo "## OpenCode triage"
+              echo
+              cat triage.md
+            } > comment.md
+            gh issue comment "$ISSUE_NUMBER" --body-file comment.md
+          else
+            echo "No triage output produced."
+          fi

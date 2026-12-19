@@ -1,0 +1,86 @@
+name: opencode-update
+
+on:
+  schedule:
+    - cron: '17 6 * * 1' # weekly Monday 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      tool:
+        description: 'Tool to check/update (or "all")'
+        required: false
+        default: 'all'
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  check-updates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check upstream versions
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/check-versions.py manifest/tools.json > version-report.md
+          echo "## Version report" >> "$GITHUB_STEP_SUMMARY"
+          cat version-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install OpenCode
+        run: |
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
+      - name: Research updates with OpenCode (subagent)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TOOL: ${{ github.event.inputs.tool }}
+        run: |
+          opencode run --agent bins-research "You are running in CI for the bins repo.
+Task: review version-report.md and manifest/tools.json and propose safe version bumps / additions.
+
+Scope tool: ${TARGET_TOOL:-all}
+
+Requirements:
+- Focus on static musl cross-compilation (x86_64-linux-musl, aarch64-linux-musl).
+- Use zig cc / clang+musl for C/C++ where appropriate; native static for Go/Rust; repackage official toolchains when needed.
+- For each recommended update include: tool, current->latest version, source URL, build strategy, risk, and exact manifest/recipe changes.
+- Flag problematic items (adb, proot, gvisor, pip, full rust/go toolchains) with realistic handling.
+- Output a concise actionable plan and a patch-ready checklist." > update-plan.md || true
+          echo "## OpenCode update plan" >> "$GITHUB_STEP_SUMMARY"
+          cat update-plan.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-reports
+          path: |
+            version-report.md
+            update-plan.md
+
+      - name: Open/update issue with plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          title="Automated dependency/version check (OpenCode)"
+          body_file=issue-body.md
+          {
+            echo "This issue is updated by the scheduled OpenCode update workflow."
+            echo
+            echo "### Version report"
+            cat version-report.md
+            echo
+            echo "### OpenCode plan"
+            cat update-plan.md 2>/dev/null || echo "(no plan output)"
+          } > "$body_file"
+
+          existing=$(gh issue list --search "$title in:title" --state open --json number --jq '.[0].number' || true)
+          if [ -n "$existing" ] && [ "$existing" != "null" ]; then
+            gh issue comment "$existing" --body-file "$body_file"
+          else
+            gh issue create --title "$title" --body-file "$body_file" --label "dependencies,automation" || gh issue create --title "$title" --body-file "$body_file"
+          fi
