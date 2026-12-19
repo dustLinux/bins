@@ -93,7 +93,13 @@ ensure_zig() {
 
 ensure_rust_target() {
   need cargo
-  rustup target add "$RUST_TARGET" >/dev/null 2>&1 || true
+  need rustup
+  if ! rustup target add "$RUST_TARGET"; then
+    rustup target add --toolchain "${RUSTUP_TOOLCHAIN:-stable}" "$RUST_TARGET" \
+      || die "rustup target add failed for $RUST_TARGET"
+  fi
+  rustup target list --installed | grep -qx "$RUST_TARGET" \
+    || die "rust target $RUST_TARGET is not installed"
 }
 
 build_go_static() {
@@ -131,16 +137,56 @@ build_rust_musl() {
   cd "$src"
   if [ "$RUST_TARGET" != "x86_64-unknown-linux-musl" ] || [ "$(uname -m)" != "x86_64" ]; then
     ensure_zig
+    local cccc="$WORK/cc.sh"
+    cat > "$cccc" <<SH
+#!/usr/bin/env bash
+set -eu
+args=()
+for a in "\$@"; do
+  case "\$a" in
+    --target=*|-target=*) continue ;;
+    -V|-qversion) echo "zig cc $ZIG_TARGET"; exit 0 ;;
+  esac
+  args+=("\$a")
+done
+exec zig cc -target "$ZIG_TARGET" "\${args[@]}"
+SH
+    chmod +x "$cccc"
+
+    local lld
+    lld="$(command -v rust-lld || true)"
+    if [ -z "$lld" ]; then
+      local sysroot host
+      sysroot="$(rustc --print sysroot)"
+      host="$(rustc -vV | sed -n 's/^host: //p')"
+      lld="$sysroot/lib/rustlib/$host/bin/rust-lld"
+    fi
+    [ -x "$lld" ] || die "rust-lld not found (needed to link $RUST_TARGET)"
     local linker="$WORK/linker.sh"
     cat > "$linker" <<SH
 #!/usr/bin/env bash
-exec zig cc -target $ZIG_TARGET "\$@"
+set -eu
+args=()
+for a in "\$@"; do
+  case "\$a" in
+    -Wl,*)
+      IFS=',' read -r -a parts <<< "\${a#-Wl,}"
+      for part in "\${parts[@]}"; do args+=("\$part"); done
+      ;;
+    -nostartfiles|-nodefaultlibs) continue ;;
+    *) args+=("\$a") ;;
+  esac
+done
+exec "$lld" -flavor gnu "\${args[@]}"
 SH
     chmod +x "$linker"
+
     local envvar="CARGO_TARGET_$(echo "$RUST_TARGET" | tr '[:lower:]-' '[:upper:]_')_LINKER"
     export "$envvar=$linker"
     local ccvar="CC_$(echo "$RUST_TARGET" | tr '-' '_')"
-    export "$ccvar=$linker"
+    export "$ccvar=$cccc"
+    local cxxvar="CXX_$(echo "$RUST_TARGET" | tr '-' '_')"
+    export "$cxxvar=$cccc"
   fi
   export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static"
   cargo build --release --target "$RUST_TARGET" --locked 2>/dev/null || cargo build --release --target "$RUST_TARGET"
@@ -233,12 +279,6 @@ build_repackage() {
 
 build_c_zig() {
   ensure_zig
-  if [ -x "$ROOT/recipes/$TOOL/build.sh" ]; then
-    log "using recipe override recipes/$TOOL/build.sh"
-    export TOOL VERSION TARGET ZIG_TARGET DIST WORK ROOT
-    bash "$ROOT/recipes/$TOOL/build.sh"
-    return 0
-  fi
   local url
   url="$(python3 -c "import json,sys; t=json.loads(sys.argv[1]); print(t['source'].get('url','').replace('\${version}',t.get('version','')))" "$TOOL_JSON")"
   [ -n "$url" ] || die "no source url for $TOOL and no recipes/$TOOL/build.sh"
@@ -253,9 +293,20 @@ build_c_zig() {
   export RANLIB="zig ranlib"
   export CFLAGS="${CFLAGS:-} -O2"
   export LDFLAGS="${LDFLAGS:-} -static"
-  if [ -f configure ]; then
-    ./configure --disable-shared --enable-static 2>/dev/null || ./configure --disable-shared 2>/dev/null || ./configure 2>/dev/null || true
+  if [ -x "$ROOT/recipes/$TOOL/build.sh" ]; then
+    log "using recipe override recipes/$TOOL/build.sh"
+    export TOOL VERSION TARGET ZIG_TARGET DIST WORK ROOT
+    bash "$ROOT/recipes/$TOOL/build.sh"
+    return 0
   fi
+  if [ -f configure ]; then
+    if ! ./configure --disable-shared --enable-static --host="$ZIG_TARGET" \
+        > "$WORK/configure.log" 2>&1; then
+      tail -n 40 "$WORK/configure.log" >&2 || true
+      die "configure failed for $TOOL (see $WORK/configure.log)"
+    fi
+  fi
+  [ -f Makefile ] || die "configure did not produce a Makefile for $TOOL"
   make -j"$(nproc 2>/dev/null || echo 4)" || make -j1
   local bin
   bin="$(find . -type f -executable -name "$TOOL" | head -n1)"

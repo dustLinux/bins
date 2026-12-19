@@ -205,7 +205,7 @@
         "repo": "https://github.com/google/gvisor",
         "tag": "release-${version}"
       },
-      "version": "latest",
+      "version": "20261214.0",
       "targets": [
         "x86_64-linux-musl",
         "x86_64-linux-muslx32",
