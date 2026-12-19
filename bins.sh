@@ -127,11 +127,60 @@ install_one() {
 
 ensure_dialog() {
   if have dialog; then command -v dialog; return 0; fi
+  if have whiptail; then command -v whiptail; return 0; fi
+
   local target="$1" dialog_bin="$WORKDIR/dialog"
-  log "dialog not found; downloading static dialog to tmp..."
-  # best-effort source: use a known static build mirror pattern? fallback to building not possible.
-  # Use the busybox-style dialog alternative: if unavailable, fallback to CLI.
-  # Try downloading from https://github.com/dustLinux/bins/releases (self) if packaged as tool, else fallback.
+  log "dialog not found; downloading dialog to tmpdir..."
+
+  # 1) Explicit URL override (raw binary or .tar.gz containing a 'dialog' binary)
+  if [ -n "${BINS_DIALOG_URL:-}" ]; then
+    local tmp="$WORKDIR/dialog-dl"
+    if download "$BINS_DIALOG_URL" "$tmp" 2>/dev/null; then
+      if tar -C "$WORKDIR" -xzf "$tmp" 2>/dev/null; then
+        local found
+        found="$(find "$WORKDIR" -maxdepth 3 -type f -name 'dialog' 2>/dev/null | head -n1 || true)"
+        [ -n "$found" ] && cp "$found" "$dialog_bin"
+      else
+        cp "$tmp" "$dialog_bin"
+      fi
+      chmod +x "$dialog_bin" 2>/dev/null || true
+      if [ -x "$dialog_bin" ]; then echo "$dialog_bin"; return 0; fi
+    fi
+  fi
+
+  # 2) Try from this repo's own releases (when dialog is packaged as a tool)
+  local tag="${BINS_TAG:-}"
+  local urls=()
+  if [ -n "$tag" ]; then
+    urls+=("https://github.com/${REPO}/releases/download/${tag}/dialog-${target}.tar.gz")
+  fi
+  urls+=("https://github.com/${REPO}/releases/latest/download/dialog-${target}.tar.gz")
+
+  local url
+  for url in "${urls[@]}"; do
+    local tmp="$WORKDIR/dialog-asset.tar.gz" ex="$WORKDIR/dlg-ex"
+    rm -rf "$ex" "$tmp"; mkdir -p "$ex"
+    if download "$url" "$tmp" 2>/dev/null; then
+      if tar -C "$ex" -xzf "$tmp" 2>/dev/null; then
+        local found
+        found="$(find "$ex" -type f -name 'dialog' | head -n1 || true)"
+        if [ -n "$found" ]; then
+          cp "$found" "$dialog_bin"
+          chmod +x "$dialog_bin"
+          echo "$dialog_bin"
+          return 0
+        fi
+      fi
+      # maybe a raw binary
+      chmod +x "$tmp" 2>/dev/null || true
+      if [ -x "$tmp" ] && "$tmp" --version >/dev/null 2>&1; then
+        mv "$tmp" "$dialog_bin"
+        echo "$dialog_bin"
+        return 0
+      fi
+    fi
+  done
+
   return 1
 }
 
@@ -140,8 +189,8 @@ tui() {
   local dlg
   dlg="$(ensure_dialog "$target" 2>/dev/null || true)"
   if [ -z "$dlg" ]; then
-    log "dialog is not installed and auto-download source is not configured."
-    log "Falling back to CLI. Install dialog (apt install dialog) or use: $0 list / $0 install <tool...>"
+    log "dialog/whiptail not available and auto-download failed."
+    log "Falling back to interactive CLI. Tip: set BINS_DIALOG_URL to a static dialog binary/archive URL."
     cli_list "$target" "$tag"
     printf '\nEnter tool names to install (space-separated), or empty to cancel: ' >&2
     local line
