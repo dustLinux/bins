@@ -36,21 +36,15 @@ jobs:
         run: |
           MODEL="$(sh scripts/kaminet-models.sh next)"
           echo "model=$MODEL" >> "$GITHUB_STEP_SUMMARY"
-          opencode run -m "$MODEL" --agent issue-triage "Triage this GitHub issue for repo ${REPO}.
-
-Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}
-
-Body:
-${ISSUE_BODY}
-
-Use the repository context (manifest/tools.json, scripts/, recipes/, workflows).
-Return:
-1) classification
-2) affected tool/target/strategy
-3) feasibility/risk notes
-4) concrete next steps (files to change)
-5) suggested labels and a short reply text for the issue author.
-Do not modify files." > triage.md || true
+          PROMPT="Triage this GitHub issue for repo ${REPO}.
+          Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}
+          Body:
+          ${ISSUE_BODY}
+          Use the repository context (manifest/tools.json, scripts/, workflows).
+          Return: 1) classification 2) affected tool/target/strategy 3) feasibility/risk
+          4) concrete next steps (files to change) 5) suggested labels and a short reply.
+          Do not modify files."
+          opencode run -m "$MODEL" --agent issue-triage "$PROMPT" > triage.md || true
 
       - name: Post triage comment
         env:
@@ -58,11 +52,7 @@ Do not modify files." > triage.md || true
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           if [ -s triage.md ]; then
-            {
-              echo "## OpenCode triage"
-              echo
-              cat triage.md
-            } > comment.md
+            { echo "## OpenCode triage"; echo; cat triage.md; } > comment.md
             gh issue comment "$ISSUE_NUMBER" --body-file comment.md
           else
             echo "No triage output produced."
