@@ -137,16 +137,25 @@ cmd_test_all() {
         echo "| Model | Result |"
         echo "|---|---|"
     } > "$_report"
-    _ok=0; _fail=0
+    _ok=0; _fail=0; _outage=0
     for _m in $(list_models); do
         printf 'testing %-30s ... ' "$_m"
         _res="$(smoke_one "$_m")" || true
         printf '%s\n' "$_res"
         printf '| kaminet/%s | %s |\n' "$_m" "$_res" >> "$_report"
         case "$_res" in
-            OK*) _ok=$((_ok+1)) ;;
+            OK*) _ok=$((_ok+1)); _outage=0 ;;
             *) _fail=$((_fail+1)) ;;
         esac
+        case "$_res" in
+            *'Нет рабочих провайдеров'*) _outage=$((_outage+1)) ;;
+            *) _outage=0 ;;
+        esac
+        if [ "$_outage" -ge 3 ]; then
+            echo "Stopping early: provider outage (3 models in a row)." >> "$_report"
+            echo "Stopped early: provider outage." >&2
+            break
+        fi
     done
     {
         echo

@@ -80,7 +80,9 @@ jobs:
               tail -c 2000 opencode.err 2>/dev/null || true
               echo '```'
             } > reply.md
-            exit 1
+            echo "FAILED=1" >> "$GITHUB_ENV"
+          else
+            echo "FAILED=0" >> "$GITHUB_ENV"
           fi
 
       - name: Post reply
@@ -102,6 +104,12 @@ jobs:
           else
             gh issue comment "$ISSUE_NUMBER" --body-file final-reply.md
           fi
+
+      - name: Report failure
+        if: env.FAILED == '1'
+        run: |
+          echo "OpenCode could not answer (all Kaminet models unavailable)." >&2
+          exit 1
 
       - name: Upload OpenCode logs
         if: always()
