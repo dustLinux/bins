@@ -126,7 +126,6 @@ build_go_static() {
 
 build_rust_musl() {
   [ -n "${RUST_TARGET:-}" ] || die "rust-musl target mapping not available for $TARGET"
-  ensure_rust_target
   local repo tag
   repo="$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['source']['repo'])" "$TOOL_JSON")"
   tag="$(python3 -c "import json,sys; t=json.loads(sys.argv[1]); print(t['source'].get('tag','').replace('\${version}',t.get('version','')))" "$TOOL_JSON")"
@@ -135,6 +134,21 @@ build_rust_musl() {
   log "cloning $repo ($tag)"
   git clone --depth 1 --branch "$tag" "$repo" "$src"
   cd "$src"
+
+  # Repos with rust-toolchain.toml pin a toolchain; the target must be added
+  # to that exact toolchain, not to `stable` or the default `none`.
+  local pinned=""
+  if [ -f rust-toolchain.toml ]; then
+    pinned="$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' rust-toolchain.toml | head -n 1)"
+  elif [ -f rust-toolchain ]; then
+    pinned="$(head -n 1 rust-toolchain | tr -d '\r')"
+  fi
+  if [ -n "$pinned" ]; then
+    log "using pinned rust toolchain $pinned"
+    export RUSTUP_TOOLCHAIN="$pinned"
+  fi
+  ensure_rust_target
+
   if [ "$RUST_TARGET" != "x86_64-unknown-linux-musl" ] || [ "$(uname -m)" != "x86_64" ]; then
     ensure_zig
     local cccc="$WORK/cc.sh"
@@ -261,6 +275,20 @@ build_repackage() {
       esac
       curl -fsSL -o "$DIST/rustup-init" "https://static.rust-lang.org/rustup/dist/${rtarget}/rustup-init"
       chmod +x "$DIST/rustup-init"
+      ;;
+    runsc)
+      local arch
+      case "$TARGET" in
+        x86_64-linux-musl) arch="x86_64" ;;
+        aarch64-linux-musl) arch="aarch64" ;;
+        *) die "runsc repackage unsupported target $TARGET (official tarballs: x86_64/aarch64)" ;;
+      esac
+      local url="https://github.com/gvisor/gvisor/releases/download/release-${VERSION}/gvisor-${arch}.tar.bz2"
+      local tmp="$WORK/gvisor-${arch}.tar.bz2"
+      curl -fsSL -o "$tmp" "$url"
+      rm -rf "$WORK/runsc-pkg" && mkdir -p "$WORK/runsc-pkg"
+      tar -C "$WORK/runsc-pkg" -xjf "$tmp" runsc
+      cp "$WORK/runsc-pkg/runsc" "$DIST/runsc"
       ;;
     adb)
       if [ "$TARGET" != "x86_64-linux-musl" ]; then

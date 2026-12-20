@@ -3,6 +3,10 @@
 # Requires: opencode (native), KAMINET_API_KEY in env (GitHub Secret in CI)
 set -eu
 
+# GitHub runners do not always export TMPDIR; `set -u` would abort every test.
+: "${TMPDIR:=/tmp}"
+export TMPDIR
+
 MODELS="
 auto
 gemma-4-26b

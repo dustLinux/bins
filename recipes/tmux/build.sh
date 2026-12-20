@@ -15,6 +15,7 @@ cd "$NCURSES_SRC"
   --prefix="$NCURSES_PREFIX" \
   --host="$ZIG_TARGET" --build=x86_64-pc-linux-gnu \
   --disable-shared --enable-static --enable-widec --with-termlib \
+  --with-strip-program=true \
   --without-cxx --without-cxx-binding
 make -j"$(nproc 2>/dev/null || echo 4)"
 make install
@@ -35,6 +36,8 @@ make -j"$(nproc 2>/dev/null || echo 4)"
 make install
 
 cd "$WORK/src"
+# musl provides forkpty with const qualifiers; tmux's fallback declaration conflicts.
+export CFLAGS="${CFLAGS:-} -DHAVE_FORKPTY=1"
 export CPPFLAGS="-I$LIBEVENT_PREFIX/include -I$NCURSES_PREFIX/include/ncursesw -I$NCURSES_PREFIX/include"
 export LDFLAGS="-static -L$LIBEVENT_PREFIX/lib -L$NCURSES_PREFIX/lib"
 export LIBS="-levent -levent_core -lncursesw -ltinfow"

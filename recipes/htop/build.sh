@@ -13,6 +13,7 @@ cd "$NCURSES_SRC"
   --prefix="$NCURSES_PREFIX" \
   --host="$ZIG_TARGET" --build=x86_64-pc-linux-gnu \
   --disable-shared --enable-static --enable-widec --with-termlib \
+  --with-strip-program=true \
   --without-cxx --without-cxx-binding
 make -j"$(nproc 2>/dev/null || echo 4)"
 make install

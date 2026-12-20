@@ -40,10 +40,19 @@ jobs:
       - name: Collect failed log
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          gh run view "$RUN_ID" --log-failed > /tmp/failed.log 2>&1 || true
-          head -c 160000 /tmp/failed.log > failed-log.txt
+          : > failed-log.txt
+          for id in $(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion=="failure") | .id'); do
+            gh api "repos/$GH_REPO/actions/jobs/$id/logs" >> failed-log.txt || true
+          done
+          if [ ! -s failed-log.txt ]; then
+            gh run view "$RUN_ID" --log >> failed-log.txt 2>&1 || true
+          fi
+          head -c 160000 failed-log.txt > failed-log.tmp && mv failed-log.tmp failed-log.txt
+          echo "Collected $(wc -c < failed-log.txt) bytes of failed logs" >> "$GITHUB_STEP_SUMMARY"
           echo "## Auto-fix run" >> "$GITHUB_STEP_SUMMARY"
           echo "Failed run: $RUN_ID" >> "$GITHUB_STEP_SUMMARY"
 
@@ -57,7 +66,7 @@ jobs:
           MODEL="$(sh scripts/kaminet-models.sh next)"
           echo "model=$MODEL" >> "$GITHUB_STEP_SUMMARY"
           PROMPT="The GitHub Actions run ${RUN_ID:-} failed. Read failed-log.txt and fix the root cause in this repository using the ci-fix agent rules. Make minimal changes only. Do not hardcode or commit secrets. If the cause is external (Kaminet key/rank, upstream outage), make no changes and say so. Verify syntax where possible."
-          opencode run -m "$MODEL" --agent ci-fix "$PROMPT" > ci-fix-report.md 2>&1 || true
+          opencode run -m "$MODEL" --agent ci-fix "$PROMPT" 2>&1 | tee ci-fix-report.md || true
           cat ci-fix-report.md >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Open pull request with the fix

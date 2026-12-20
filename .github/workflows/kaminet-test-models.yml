@@ -35,6 +35,13 @@ jobs:
           sh scripts/kaminet-models.sh test-all || true
           if [ -f kaminet-model-report.md ]; then
             cat kaminet-model-report.md >> "$GITHUB_STEP_SUMMARY"
+            if grep -q 'Summary: ok=0 ' kaminet-model-report.md; then
+              echo "No Kaminet model passed (check KAMINET_API_KEY / key rank)." >&2
+              exit 1
+            fi
+          else
+            echo "Model report was not generated." >&2
+            exit 1
           fi
 
       - name: Test one rotated Kaminet model
@@ -43,7 +50,7 @@ jobs:
           KAMINET_API_KEY: ${{ secrets.KAMINET_API_KEY }}
           BINS_ROTATION_SEED: ${{ github.run_number }}
         run: |
-          sh scripts/kaminet-models.sh test-one || true
+          sh scripts/kaminet-models.sh test-one
 
       - name: Upload report
         if: always()
