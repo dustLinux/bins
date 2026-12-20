@@ -63,11 +63,24 @@ jobs:
           BINS_ROTATION_SEED: ${{ github.event.workflow_run.id }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          MODEL="$(sh scripts/kaminet-models.sh next)"
-          echo "model=$MODEL" >> "$GITHUB_STEP_SUMMARY"
+          primary="$(sh scripts/kaminet-models.sh next)"
           PROMPT="The GitHub Actions run ${RUN_ID:-} failed. Read failed-log.txt and fix the root cause in this repository using the ci-fix agent rules. Make minimal changes only. Do not hardcode or commit secrets. If the cause is external (Kaminet key/rank, upstream outage), make no changes and say so. Verify syntax where possible."
-          opencode run -m "$MODEL" --agent ci-fix "$PROMPT" 2>&1 | tee ci-fix-report.md || true
+          ok=0
+          for model in "$primary" kaminet/grok-chat-fast kaminet/gpt-oss-20b; do
+            echo "trying model=$model" >> "$GITHUB_STEP_SUMMARY"
+            if timeout 540 "$HOME/.opencode/bin/opencode" run --standalone --archived \
+                -m "$model" --agent ci-fix "$PROMPT" > ci-fix-report.md 2>&1; then
+              ok=1
+              echo "used=$model" >> "$GITHUB_STEP_SUMMARY"
+              break
+            fi
+            echo "failed model=$model: $(tail -n 2 ci-fix-report.md | tr '\n' ' ' | cut -c1-200)" >> "$GITHUB_STEP_SUMMARY"
+          done
           cat ci-fix-report.md >> "$GITHUB_STEP_SUMMARY" || true
+          if [ "$ok" -ne 1 ]; then
+            echo "OpenCode could not run: all Kaminet models unavailable (external failure)." >&2
+            exit 1
+          fi
 
       - name: Open pull request with the fix
         env:
