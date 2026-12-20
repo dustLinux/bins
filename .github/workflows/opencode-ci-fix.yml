@@ -63,6 +63,10 @@ jobs:
           BINS_ROTATION_SEED: ${{ github.event.workflow_run.id }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
+          if grep -qiE 'Нет рабочих провайдеров|rank_required|Заблокирован|/verify|rate limit|429' failed-log.txt; then
+            echo "External Kaminet/provider failure detected; no code fix needed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           primary="$(sh scripts/kaminet-models.sh next)"
           PROMPT="The GitHub Actions run ${RUN_ID:-} failed. Read failed-log.txt and fix the root cause in this repository using the ci-fix agent rules. Make minimal changes only. Do not hardcode or commit secrets. If the cause is external (Kaminet key/rank, upstream outage), make no changes and say so. Verify syntax where possible."
           ok=0

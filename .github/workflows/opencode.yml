@@ -77,7 +77,7 @@ jobs:
               echo "OpenCode не смог ответить: все доступные модели недоступны."
               echo
               echo '```'
-              tail -c 2000 opencode.err 2>/dev/null || true
+              tail -c 2000 opencode.err 2>/dev/null | sed -r 's/\x1B\[[0-9;]*[mK]//g' || true
               echo '```'
             } > reply.md
             echo "FAILED=1" >> "$GITHUB_ENV"
