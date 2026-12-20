@@ -6,31 +6,110 @@ on:
   pull_request_review_comment:
     types: [created]
 
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: opencode-${{ github.event.comment.id }}
+  cancel-in-progress: false
+
 jobs:
   opencode:
     if: |
       contains(github.event.comment.body, '/oc') ||
       contains(github.event.comment.body, '/opencode')
     runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      contents: write
-      pull-requests: write
-      issues: write
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
 
-      - name: Pick rotated Kaminet model
-        id: rotation
+      - name: Install native OpenCode
         run: |
-          echo "model=$(sh scripts/kaminet-models.sh next)" >> "$GITHUB_OUTPUT"
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
 
-      - name: Run OpenCode
-        uses: anomalyco/opencode/github@latest
+      - name: Build prompt
+        env:
+          USER_REQUEST: ${{ github.event.comment.body }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+        run: |
+          {
+            echo "You are replying to a GitHub comment in the dustLinux/bins repository."
+            echo "First read AGENTS.md, README.md, manifest/tools.json and the relevant scripts/, recipes/ and .github/workflows/ files."
+            echo "Language: Russian unless the request is clearly in another language."
+            echo "Never print or store KAMINET_API_KEY. Kaminet rank/blocked/provider errors are external - report them, do not change code."
+            echo "If the user asks for a change, give exact file paths and patches; do not commit unless explicitly asked."
+            echo
+            echo "Comment author: $COMMENT_AUTHOR"
+            echo "User request:"
+            echo "$USER_REQUEST"
+          } > prompt.txt
+          echo "## Prompt" >> "$GITHUB_STEP_SUMMARY"
+          head -n 20 prompt.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run OpenCode (rotated Kaminet model with fallbacks)
         env:
           KAMINET_API_KEY: ${{ secrets.KAMINET_API_KEY }}
+          BINS_ROTATION_SEED: ${{ github.event.comment.id }}
+        run: |
+          primary="$(sh scripts/kaminet-models.sh next)"
+          ok=0
+          used=""
+          for model in "$primary" kaminet/grok-chat-fast kaminet/gpt-oss-20b; do
+            case " $used " in *" $model "*) continue ;; esac
+            used="$used $model"
+            echo "trying model=$model" >> "$GITHUB_STEP_SUMMARY"
+            if timeout 540 "$HOME/.opencode/bin/opencode" run --standalone --archived \
+                -m "$model" -f AGENTS.md "$(cat prompt.txt)" > reply.md 2> opencode.err; then
+              ok=1
+              echo "used=$model" >> "$GITHUB_STEP_SUMMARY"
+              break
+            fi
+            echo "failed model=$model: $(tail -n 2 opencode.err | tr '\n' ' ' | cut -c1-200)" >> "$GITHUB_STEP_SUMMARY"
+          done
+          if [ "$ok" -ne 1 ]; then
+            {
+              echo "OpenCode не смог ответить: все доступные модели недоступны."
+              echo
+              echo '```'
+              tail -c 2000 opencode.err 2>/dev/null || true
+              echo '```'
+            } > reply.md
+            exit 1
+          fi
+
+      - name: Post reply
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          IS_PR_ISSUE: ${{ github.event.issue.pull_request != null }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "<!-- opencode reply -->"
+            cat reply.md
+          } > final-reply.md
+          if [ "$EVENT_NAME" = "pull_request_review_comment" ] || [ "$IS_PR_ISSUE" = "true" ]; then
+            num="$PR_NUMBER"
+            [ -n "$num" ] || num="$ISSUE_NUMBER"
+            gh pr comment "$num" --body-file final-reply.md
+          else
+            gh issue comment "$ISSUE_NUMBER" --body-file final-reply.md
+          fi
+
+      - name: Upload OpenCode logs
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          model: ${{ steps.rotation.outputs.model }}
+          name: opencode-run
+          path: |
+            prompt.txt
+            reply.md
+            opencode.err
+          if-no-files-found: ignore
